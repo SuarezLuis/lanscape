@@ -157,7 +157,7 @@ Each rule sends **one** alert when a problem starts and **one** when it clears. 
 
 **Unknown device is back** (off by default) alerts when a device you haven't marked as known comes back after an hour or more away, like a visitor's phone or something that only joins now and then. Mark your own devices as known on the Network page first, or you'll hear about them too.
 
-**A device opens a new port** (on by default) alerts after a port scan when a device has a port open that it didn't have on its previous scan, like a camera suddenly answering on Telnet. The alert names the port, what usually runs there and what answered. A device's first scan only records what's open, and a scan where nothing answers (the device was asleep or left) changes nothing. **A device closes a port** (off by default) alerts when a port that was open isn't anymore.
+**A device opens a new port** (on by default) alerts after a port scan when a device has a port open that it didn't have on its previous scan, like a camera suddenly answering on Telnet. The alert names the port, what usually runs there and what answered. A device's first scan only records what's open, and a scan where nothing answers (the device was asleep or left) changes nothing. **A device closes a port** (off by default) alerts when a port that was open isn't anymore. A port that doesn't answer one scan is often a slow or sleeping device, so it counts as closed only after 3 scans in a row miss it; if it answers again before then, nothing is sent either way.
 
 ### Reports
 

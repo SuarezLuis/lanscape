@@ -108,6 +108,7 @@ model DevicePort {
   port    Int
   service String? // what LANscape recognized answering, like "Pi-hole" or "OpenSSH 9.6"; null when it couldn't tell
   detail  String? // the web page title, server header or banner it was recognized from
+  missed  Int     @default(0) // scans in a row it didn't answer; it counts as closed at MISSES_TO_CLOSE
 
   @@id([mac, port])
 }

@@ -299,15 +299,25 @@ const portLine = ({ port, service }: Found) => {
   return `${port}: ${service}${usual && !/^a web server/.test(usual) && !usual.toLowerCase().includes(service.toLowerCase()) ? `, usually ${usual}` : ""}`;
 };
 
-// What changed since the device's previous scan; nothing on its first one
-export const portChanges = (previous: Found[] | null, found: Found[]) => {
-  if (previous === null) return { opened: [], closed: [] };
+// A port that doesn't answer one scan is often a slow or sleeping device, not a closed port. It counts as closed only
+// after this many scans in a row miss it, so a port that comes back in between doesn't alert as new again
+export const MISSES_TO_CLOSE = 3;
+
+type Stored = Found & { missed: number };
+
+// What changed since the device's previous scan; nothing on its first one. missing: ports kept until they miss enough
+export const portChanges = <T extends Stored>(previous: T[] | null, found: Found[]) => {
   // ponytail: a device that answered nothing was likely asleep or gone mid-scan, not closing everything; a real
   // all-closed device stays quiet until a later scan finds something
-  if (found.length === 0) return { opened: [], closed: [] };
+  if (previous === null || found.length === 0) return { opened: [], closed: [], missing: [] };
   const had = new Set(previous.map((entry) => entry.port));
   const has = new Set(found.map((entry) => entry.port));
-  return { opened: found.filter((entry) => !had.has(entry.port)), closed: previous.filter((entry) => !has.has(entry.port)) };
+  const gone = previous.filter((entry) => !has.has(entry.port)).map((entry) => ({ ...entry, missed: entry.missed + 1 }));
+  return {
+    opened: found.filter((entry) => !had.has(entry.port)),
+    closed: gone.filter((entry) => entry.missed >= MISSES_TO_CLOSE),
+    missing: gone.filter((entry) => entry.missed < MISSES_TO_CLOSE),
+  };
 };
 
 export const portAlert = (label: string, ip: string, change: "opened" | "closed", ports: Found[]) => {
@@ -334,10 +344,10 @@ export const scanDevicePorts = async (mac: string, ports = COMMON_PORTS, options
     const checked = new Set(ports);
     const earlier = device.portsScannedAt ? await prisma.devicePort.findMany({ where: { mac } }) : null;
     const previous = earlier && earlier.filter((entry) => checked.has(entry.port));
-    const kept = (earlier ?? []).filter((entry) => !checked.has(entry.port)).map(({ port, service, detail }) => ({ port, service, detail }));
+    const kept = (earlier ?? []).filter((entry) => !checked.has(entry.port));
     // An empty scan of a device that had ports keeps the old list (see portChanges)
     if (found.length === 0 && previous?.length) return found;
-    const { opened, closed } = portChanges(previous, found);
+    const { opened, closed, missing } = portChanges(previous, found);
     const alerts = options.quiet ? { portOpened: false, portClosed: false } : await readPortAlerts();
     const label = deviceLabel(device);
     if (alerts.portOpened && opened.length) {
@@ -350,7 +360,9 @@ export const scanDevicePorts = async (mac: string, ports = COMMON_PORTS, options
     }
     await prisma.$transaction([
       prisma.devicePort.deleteMany({ where: { mac } }),
-      prisma.devicePort.createMany({ data: [...found, ...kept].map((entry) => ({ mac, ...entry })) }),
+      prisma.devicePort.createMany({
+        data: [...found.map((entry) => ({ ...entry, missed: 0 })), ...missing, ...kept].map(({ port, service, detail, missed }) => ({ mac, port, service, detail, missed })),
+      }),
       prisma.device.update({ where: { mac }, data: { portsScannedAt: new Date() } }),
     ]);
     return found;
