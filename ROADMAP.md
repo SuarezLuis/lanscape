@@ -23,6 +23,9 @@ What's planned, and what shipped in which release. Tick items off in the PR that
 
 ## Shipped
 
+### v1.14.3
+- [x] **No repeat open-port alerts:** a port a device skips answering on for a scan or two stays open; it counts as closed only after 3 missed scans in a row, so it no longer alerts as new each time it answers again.
+
 ### v1.14.2
 - [x] **Port scans no longer print on printers:** raw printing ports (9100–9107) are only checked for being open, never probed; the probe used to print a page of junk text.
 
