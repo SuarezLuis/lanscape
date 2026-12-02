@@ -84,9 +84,9 @@ test("a port that misses a scan or two stays open and doesn't alert again when i
   await scanDevicePorts(mac, [webPort, sshPort, 1]);
   await scanDevicePorts(mac, [webPort, sshPort, 1]);
   expect(await prisma.notification.count()).toBe(0);
-  expect((await devicePorts(mac)).ports.map(({ port, missed }) => [port, missed])).toEqual([[1, 2], [webPort, 0], [sshPort, 0]]);
+  expect((await devicePorts(mac)).ports.map(({ port, missed }) => [port, missed])).toEqual([[1, 2], ...[webPort, sshPort].sort((a, b) => a - b).map((port) => [port, 0])]);
   await scanDevicePorts(mac, [webPort, sshPort, 1]);
   const [closed] = await prisma.notification.findMany();
   expect(closed?.message).toBe("Tablet (127.0.0.1) closed port 1.");
-  expect((await devicePorts(mac)).ports.map(({ port }) => port)).toEqual([webPort, sshPort]);
+  expect((await devicePorts(mac)).ports.map(({ port }) => port)).toEqual([webPort, sshPort].sort((a, b) => a - b));
 });
