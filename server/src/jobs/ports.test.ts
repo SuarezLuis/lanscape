@@ -2,7 +2,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma } from "../db";
-import { devicePorts, identify, recognize, scanDevicePorts, scanHost } from "./ports";
+import { devicePorts, identify, PORT_CLOSED_ALERTS, recognize, scanDevicePorts, scanHost } from "./ports";
 
 // A Pi-hole-like admin page behind a redirect, and an SSH server that greets first
 const web = createHttpServer((request, response) => {
@@ -41,8 +41,9 @@ test("finds open ports and what answers on them, following a redirect on the sam
 test("a scan replaces what it checked, keeps ports it didn't check, and goes with the device", async () => {
   const mac = "aa:bb:cc:dd:ee:01";
   await prisma.device.create({ data: { mac, ip: "127.0.0.1", lastSeen: new Date(), portsScannedAt: new Date() } });
-  // 1 closed since; 2 was found by an earlier scan of all ports and isn't on this scan's list
-  await prisma.devicePort.createMany({ data: [{ mac, port: 1, service: "old" }, { mac, port: 2, service: "rare" }] });
+  // 1 closed since (this is its third scan in a row without an answer); 2 was found by an earlier scan of all ports
+  // and isn't on this scan's list
+  await prisma.devicePort.createMany({ data: [{ mac, port: 1, service: "old", missed: 2 }, { mac, port: 2, service: "rare" }] });
   await scanDevicePorts(mac, [webPort, 1]);
   const saved = await devicePorts(mac);
   expect(saved.scannedAt).toBeInstanceOf(Date);
@@ -72,4 +73,20 @@ test("sends nothing to a raw printing port, which would print it", async () => {
   expect(await identify("127.0.0.1", 9100)).toEqual({ service: null, detail: null });
   await new Promise<void>((done) => printer.close(() => done()));
   expect(received).toBe("");
+});
+
+test("a port that misses a scan or two stays open and doesn't alert again when it answers; the third miss closes it", async () => {
+  const mac = "aa:bb:cc:dd:ee:03";
+  await prisma.setting.create({ data: { key: PORT_CLOSED_ALERTS, value: "on" } });
+  await prisma.device.create({ data: { mac, ip: "127.0.0.1", name: "Tablet", lastSeen: new Date(), portsScannedAt: new Date() } });
+  // 1 never answers here, standing in for a port a sleeping device didn't answer on
+  await prisma.devicePort.createMany({ data: [{ mac, port: webPort }, { mac, port: sshPort, missed: 2 }, { mac, port: 1 }] });
+  await scanDevicePorts(mac, [webPort, sshPort, 1]);
+  await scanDevicePorts(mac, [webPort, sshPort, 1]);
+  expect(await prisma.notification.count()).toBe(0);
+  expect((await devicePorts(mac)).ports.map(({ port, missed }) => [port, missed])).toEqual([[1, 2], [webPort, 0], [sshPort, 0]]);
+  await scanDevicePorts(mac, [webPort, sshPort, 1]);
+  const [closed] = await prisma.notification.findMany();
+  expect(closed?.message).toBe("Tablet (127.0.0.1) closed port 1.");
+  expect((await devicePorts(mac)).ports.map(({ port }) => port)).toEqual([webPort, sshPort]);
 });
